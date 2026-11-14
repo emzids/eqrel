@@ -8,6 +8,9 @@ import { createPortal } from 'react-dom'
 import { X, Check, Clock, RotateCcw, Sparkles } from 'lucide-react'
 import { getHabitTitle, HABIT_CATEGORIES } from '@/lib/habitTemplates'
 import { sessionsOfHabit, SESSION_BY_ID, getSessionLabel } from '@/lib/prayerSession'
+import { motion, AnimatePresence } from 'framer-motion'
+import { haptic } from '@/lib/feedback'
+import { alhamdulillah } from '@/lib/audio'
 
 const L = (lang, ms, en, id, ar) => (lang === 'ms' ? ms : lang === 'id' ? id : lang === 'ar' ? ar : en)
 const dayLabel = (d, lang) => {
@@ -86,7 +89,9 @@ export default function CatchUpSheet({ open, onClose, child, lang = 'en', mode =
         })
       }
       const d = await res.json().catch(() => ({}))
-      if (!res.ok) { setMsg(d?.error || 'Error'); return }
+      if (!res.ok) { setMsg(d?.error || 'Error'); try { haptic.locked() } catch { /* ignore */ } return }
+      if (kind === 'claim' || kind === 'sah' || kind === 'ihsan') { try { haptic.success(); alhamdulillah() } catch { /* ignore */ } }
+      else { try { haptic.undo() } catch { /* ignore */ } }
       await Promise.all([loadRows(), loadDays()])
       onChanged?.()
     } finally { setBusy(null) }
@@ -94,6 +99,12 @@ export default function CatchUpSheet({ open, onClose, child, lang = 'en', mode =
 
   if (!open || !mounted) return null
   const cur = (days || []).find(d => d.dateStr === date)
+  if (mode === 'kid') {
+    return createPortal(
+      <KidCatchUpView lang={lang} child={child} day={cur} days={days} rows={rows} until={until} busy={busy} msg={msg} onAct={act} onClose={onClose} />,
+      document.body
+    )
+  }
 
   return createPortal(
     <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center" data-testid="catchup-sheet">
@@ -206,21 +217,144 @@ export function CatchUpButton({ days: allDays = [], lang = 'en', mode = 'parent'
       </button>
     )
   }
+  const icons = days.flatMap(d => d.missedIcons || []).slice(0, 5)
   return (
-    <button onClick={onClick} data-testid="catchup-open"
-      className="mt-4 w-full rounded-3xl bg-gradient-to-r from-indigo-500 to-violet-500 text-white px-4 py-3 flex items-center gap-3 shadow-md active:scale-[0.99]">
-      <span className="text-2xl">🌙</span>
-      <div className="flex-1 text-left">
-        <div className="text-[13px] font-black leading-tight">{L(lang, 'Lupa tanda semalam?', 'Forgot to tick yesterday?', 'Lupa centang kemarin?', 'نسيت التحديد أمس؟')}</div>
-        <div className="text-[11px] opacity-85">{L(lang, `${missed} habit belum ditanda · sebelum Maghrib${days.kidUntil ? ` (${days.kidUntil})` : ''}`, `${missed} not ticked · update before Maghrib${days.kidUntil ? ` (${days.kidUntil})` : ''}`, `${missed} belum dicentang · sebelum Maghrib`, `${missed} غير محددة · قبل المغرب`)}</div>
+    <motion.button onClick={onClick} data-testid="catchup-open" whileTap={{ scale: 0.97 }}
+      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+      className="relative mt-4 w-full overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 text-white px-4 py-4 shadow-lg text-left">
+      <span className="absolute top-2 right-24 text-[9px] opacity-70">✦</span>
+      <span className="absolute bottom-3 right-36 text-[7px] opacity-60">✦</span>
+      <div className="flex items-center gap-3">
+        <motion.span animate={{ rotate: [-8, 8, -8] }} transition={{ repeat: Infinity, duration: 3 }} className="text-4xl drop-shadow">🌙</motion.span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[16px] font-black leading-tight">{L(lang, 'Semalam kamu dah buat?', 'Did you do these yesterday?', 'Kemarin sudah dilakukan?', 'هل فعلتها أمس؟')}</div>
+          <div className="text-[11px] opacity-90 font-bold">{L(lang, `Jom tanda sekarang · sebelum Maghrib${days.kidUntil ? ` (${days.kidUntil})` : ''}`, `Tick them now · before Maghrib${days.kidUntil ? ` (${days.kidUntil})` : ''}`, `Ayo centang · sebelum Maghrib`, `حدّدها الآن · قبل المغرب`)}</div>
+        </div>
+        <span className="flex-shrink-0 rounded-2xl bg-amber-300 text-indigo-950 px-3 py-2 text-[13px] font-black shadow">{L(lang, 'Tanda ✓', 'Tick ✓', 'Centang ✓', 'حدّد ✓')}</span>
       </div>
-      <span className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-black">{L(lang, 'Kemas kini', 'Update', 'Perbarui', 'تحديث')}</span>
-    </button>
+      {icons.length > 0 && (
+        <div className="mt-2.5 flex items-center gap-1.5">
+          {icons.map((m, i) => (
+            <span key={m.habitId || i} className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center text-xl">{m.icon || HABIT_CATEGORIES[m.category]?.icon || '⭐'}</span>
+          ))}
+          {missed > icons.length && <span className="text-[12px] font-black opacity-90">+{missed - icons.length}</span>}
+        </div>
+      )}
+    </motion.button>
   )
 }
-
 /** Self-loading compact chip for a child card (parent side). */
 export function CatchUpChip({ childId, lang = 'en', onOpen, refreshKey = 0 }) {
   const days = useCatchUp(childId, refreshKey)
   return <CatchUpButton days={days} lang={lang} mode="parent" compact onClick={onOpen} />
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Kid version — big picture cards, one tap = "I did it", cheerful feedback
+const WEEKDAY = {
+  ms: ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'],
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  id: ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+  ar: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
+}
+function KidCatchUpView({ lang, child, day, days, rows, until, busy, msg, onAct, onClose }) {
+  const wd = day ? new Date(`${day.dateStr}T12:00:00Z`).getUTCDay() : null
+  const dayName = wd != null ? (WEEKDAY[lang] || WEEKDAY.en)[wd] : ''
+  const list = rows || []
+  const ticked = list.filter(r => r.status === 'claimed' || r.status === 'verified').length
+  const allTicked = list.length > 0 && ticked === list.length
+  const pct = list.length ? Math.round((ticked / list.length) * 100) : 0
+  return (
+    <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center" data-testid="catchup-sheet">
+      <div className="absolute inset-0 bg-indigo-950/60" onClick={onClose} />
+      <motion.div initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
+        className="relative w-full max-w-md rounded-t-[32px] sm:rounded-[32px] flex flex-col max-h-[92dvh] overflow-hidden bg-gradient-to-b from-indigo-600 via-violet-600 to-violet-500"
+        style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 12px)' }}>
+        {/* Night sky header */}
+        <div className="relative px-5 pt-5 pb-4 text-white">
+          <span className="absolute top-3 left-8 text-[10px] opacity-70">✦</span>
+          <span className="absolute top-8 left-24 text-[8px] opacity-60">✦</span>
+          <span className="absolute top-4 right-20 text-[12px] opacity-80">✦</span>
+          <button onClick={onClose} aria-label="close" data-testid="catchup-close"
+            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/15 flex items-center justify-center active:scale-90"><X className="w-5 h-5" /></button>
+          <div className="flex items-center gap-3">
+            <motion.div animate={{ rotate: [-6, 6, -6] }} transition={{ repeat: Infinity, duration: 3 }} className="text-5xl drop-shadow">🌙</motion.div>
+            <div className="min-w-0">
+              <div className="text-[12px] font-bold opacity-85">{L(lang, `Semalam · ${dayName}`, `Yesterday · ${dayName}`, `Kemarin · ${dayName}`, `أمس · ${dayName}`)}</div>
+              <div className="text-xl font-black leading-tight">{L(lang, `${child?.nickname || ''}, apa kamu buat semalam?`, `${child?.nickname || ''}, what did you do yesterday?`, `${child?.nickname || ''}, apa yang kamu lakukan kemarin?`, `ماذا فعلت أمس؟`)}</div>
+            </div>
+          </div>
+          <div className="mt-3 rounded-2xl bg-white/15 px-3 py-2">
+            <div className="flex items-center justify-between text-[12px] font-black">
+              <span>{L(lang, 'Tekan habit yang kamu dah buat 👇', 'Tap the habits you did 👇', 'Ketuk kebiasaan yang sudah kamu lakukan 👇', 'اضغط على ما فعلته 👇')}</span>
+              <span data-testid="catchup-kid-progress">{ticked}/{list.length}</span>
+            </div>
+            <div className="mt-1.5 h-2.5 rounded-full bg-white/20 overflow-hidden">
+              <motion.div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-yellow-200" animate={{ width: `${pct}%` }} />
+            </div>
+            <div className="mt-1 text-[10px] opacity-80">⏰ {L(lang, `Boleh tanda sehingga Maghrib${until ? ` (${until})` : ''} · Ibu/Ayah akan semak`, `You can tick until Maghrib${until ? ` (${until})` : ''} · a parent will check`, `Bisa sampai Maghrib${until ? ` (${until})` : ''} · orang tua akan memeriksa`, `حتى المغرب · سيتحقق والداك`)}</div>
+          </div>
+        </div>
+
+        {/* Habit cards */}
+        <div className="flex-1 overflow-y-auto bg-[#FFF8E7] rounded-t-[28px] px-3 pt-4 pb-3">
+          {days && days.length === 0 && (
+            <div className="text-center py-12" data-testid="catchup-empty">
+              <div className="text-6xl">🌟</div>
+              <div className="mt-2 font-black text-indigo-900">{L(lang, 'Semua sudah dikemas kini!', 'All up to date!', 'Semua sudah diperbarui!', 'كل شيء محدث!')}</div>
+            </div>
+          )}
+          {rows === null && day && <div className="text-center py-10 text-3xl animate-pulse">🌙</div>}
+
+          <AnimatePresence>
+            {allTicked && (
+              <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="mb-3 rounded-3xl bg-gradient-to-r from-amber-300 to-yellow-200 px-4 py-3 text-center shadow" data-testid="catchup-kid-alldone">
+                <div className="text-3xl">🎉</div>
+                <div className="font-black text-amber-950">{L(lang, 'Hebat! Semua dah ditanda', 'Awesome! All ticked', 'Hebat! Semua sudah dicentang', 'رائع! تم كل شيء')}</div>
+                <div className="text-[11px] text-amber-900/80 font-bold">{L(lang, 'Mata masuk bila Ibu/Ayah sahkan 🎁', 'Points arrive when a parent checks 🎁', 'Poin masuk setelah orang tua memeriksa 🎁', 'تصل النقاط بعد التحقق 🎁')}</div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {list.map(row => {
+              const h = row.habit
+              const icon = h.icon || HABIT_CATEGORIES[h.category]?.icon || '⭐'
+              const sess = row.session ? SESSION_BY_ID[row.session] : null
+              const done = row.status === 'verified'
+              const waiting = row.status === 'claimed'
+              const isBusy = busy === row.key + 'claim' || busy === row.key + 'undo'
+              const tap = () => { if (busy || done) return; onAct(row, waiting ? 'undo' : 'claim') }
+              return (
+                <motion.button key={row.key} onClick={tap} whileTap={{ scale: 0.93 }} layout data-testid={`catchup-kid-card-${row.key}`}
+                  className={`relative rounded-3xl p-3 text-center border-[3px] transition-colors min-h-[140px] flex flex-col items-center justify-center ${
+                    done ? 'bg-emerald-100 border-emerald-400' : waiting ? 'bg-amber-100 border-amber-400' : 'bg-white border-indigo-100 shadow-sm'}`}>
+                  {(done || waiting) && (
+                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className={`absolute -top-2 -right-2 w-8 h-8 rounded-full flex items-center justify-center text-white font-black shadow ${done ? 'bg-emerald-500' : 'bg-amber-500'}`}>
+                      {done ? '✓' : '⏳'}
+                    </motion.span>
+                  )}
+                  <motion.div key={row.status} initial={{ scale: 0.7 }} animate={{ scale: 1 }} className="text-5xl leading-none">{isBusy ? '⏳' : icon}</motion.div>
+                  <div className="mt-2 text-[13px] font-black text-indigo-950 leading-tight line-clamp-2">{getHabitTitle(h, lang)}</div>
+                  {sess && <div className="mt-1 text-[10px] font-bold text-indigo-700/70">{sess.icon} {getSessionLabel(row.session, lang)}</div>}
+                  <div className={`mt-1.5 text-[10px] font-black rounded-full px-2 py-0.5 ${done ? 'bg-emerald-500 text-white' : waiting ? 'bg-amber-500 text-white' : 'bg-indigo-50 text-indigo-700'}`}>
+                    {done ? L(lang, 'Disahkan!', 'Approved!', 'Disahkan!', 'تم!')
+                      : waiting ? L(lang, 'Tunggu Ibu/Ayah · tekan untuk batal', 'Waiting · tap to undo', 'Menunggu · ketuk untuk batal', 'بالانتظار')
+                      : L(lang, `Saya dah buat! +${h.points || 0}`, `I did it! +${h.points || 0}`, `Sudah! +${h.points || 0}`, `فعلتها! +${h.points || 0}`)}
+                  </div>
+                </motion.button>
+              )
+            })}
+          </div>
+          {msg && <div className="mt-3 text-center text-[12px] text-red-500 font-bold" data-testid="catchup-error">{msg}</div>}
+          {list.length > 0 && (
+            <button onClick={onClose} data-testid="catchup-kid-done"
+              className="mt-4 w-full rounded-2xl bg-indigo-600 text-white font-black py-3.5 text-[15px] active:scale-[0.98] shadow">
+              {allTicked ? L(lang, 'Siap! 🌟', 'Done! 🌟', 'Selesai! 🌟', 'تم! 🌟') : L(lang, 'Siap untuk semalam', "I'm done for yesterday", 'Selesai untuk kemarin', 'انتهيت')}
+            </button>
+          )}
+        </div>
+      </motion.div>
+    </div>
+  )
 }

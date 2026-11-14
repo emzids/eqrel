@@ -435,6 +435,9 @@ const KID_RULES = [
   ['GET', /^\/auth\/me$/],
   ['GET', /^\/children$/],
   ['GET', /^\/children\/([^/]+)\/habits$/, 'path'],
+  ['GET', /^\/children\/([^/]+)\/catchup$/, 'path'],          // 🌙 "Forgot to tick yesterday?"
+  ['GET', /^\/push\/public-key$/],                              // 🔔 habit reminders on the child's device
+  ['POST', /^\/push\/(subscribe|unsubscribe)$/],
   ['GET', /^\/children\/([^/]+)\/celebrations$/, 'path'],
   ['POST', /^\/children\/([^/]+)\/celebrations\/seen$/, 'path'],
   ['GET', /^\/family\/prayer-times$/],
@@ -846,6 +849,7 @@ async function handleRoute(request, { params }) {
       const days = dates.map(d => {
         const wd = weekdayOfDateStr(d), hol = isHolidayDate(d, sched.holidays)
         let total = 0, done = 0, pending = 0
+        const missedIcons = []
         for (const h of habits) {
           const created = h.createdAt ? new Date(h.createdAt).toISOString().slice(0, 10) : null
           if ((created && created > d) || !isHabitOnDay(h, wd, sched.schoolDays, hol)) continue
@@ -855,9 +859,10 @@ async function handleRoute(request, { params }) {
             const c = claims.find(x => x.habitId === h.id && x.dateStr === d && (sl ? x.session === sl : !x.session))
             if (c?.status === 'verified') done++
             else if (c?.status === 'claimed') pending++
+            else if (missedIcons.length < 6 && !missedIcons.some(m => m.habitId === h.id)) missedIcons.push({ habitId: h.id, icon: h.icon || null, category: h.category || null })
           }
         }
-        return { dateStr: d, daysAgo: Math.round((new Date(`${today}T00:00:00Z`) - new Date(`${d}T00:00:00Z`)) / 86400000), total, done, pending, missed: Math.max(0, total - done - pending) }
+        return { dateStr: d, daysAgo: Math.round((new Date(`${today}T00:00:00Z`) - new Date(`${d}T00:00:00Z`)) / 86400000), total, done, pending, missed: Math.max(0, total - done - pending), missedIcons }
       }).filter(x => x.total > 0)
       return json({ days, kidUntil: local.cutoffHHMM })
     }

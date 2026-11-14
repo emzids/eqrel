@@ -491,6 +491,9 @@ function KidHomeActive({ router, childId, t, lang, kidDevice }) {
           </motion.h1>
         </div>
 
+        {/* 🌙 Yesterday catch-up — first thing a child sees in the morning / after school */}
+        {!loading && <CatchUpButton days={catchUpDays} lang={lang} mode="kid" onClick={() => setCatchUpOpen(true)} />}
+
         {/* TV-style "Now" card — the one habit to do right now */}
         {!loading && (
           <HabitFocusCard habits={habits} lang={lang} t={t} busyHabit={busyHabit} onClaim={claimHabit} timings={prayerTimings} childId={childId}
@@ -778,7 +781,6 @@ function KidHomeActive({ router, childId, t, lang, kidDevice }) {
 
         <KidRestBanner rest={restMode} lang={lang} />
 
-        <CatchUpButton days={catchUpDays} lang={lang} mode="kid" onClick={() => setCatchUpOpen(true)} />
         <CatchUpSheet open={catchUpOpen} onClose={() => { setCatchUpOpen(false); setCuKey(k => k + 1); load(true) }} child={child} lang={lang} mode="kid" onChanged={() => load(true)} />
 
         <KidReminderCard kidDevice={kidDevice} lang={lang} hasTimedHabits={habits.some(h => h.clockTimes && Object.keys(h.clockTimes).length > 0)} />
